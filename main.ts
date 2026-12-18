@@ -1,72 +1,53 @@
-import { startGame } from "./vendor/makefun-game.ts";
+// Lantern Pairs entry point (Node 22+, standard library only).
+//
+// The playable game lives in game/ as one offline HTML file. Running this
+// program hands the entry in: it copies game/ and screenshots/ into the
+// output directory (/output in the grader, MAKEFUN_OUTPUT_DIR locally) and
+// writes dossier.json there with the vendored make.fun library, which is
+// the summary the judge reads.
+//
+// Local check:
+//   mkdir -p /tmp/cardout && MAKEFUN_OUTPUT_DIR=/tmp/cardout node main.ts
+// Play locally:
+//   node serve.ts   then open http://localhost:8080
 
-const FACES = ["🏮","🎐","🧧","🪭","🎏","🏯","🌕","⭐"];
-const TIME_LIMIT = 90;
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildDossier, DossierError, type DossierCaps } from "./vendor/makefun-game.ts";
 
-function rng(seed: number) {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+const here = fileURLToPath(new URL(".", import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+
+console.log("Handing in Lantern Pairs: match the night-market lantern cards before the lights go out.");
+
+mkdirSync(out, { recursive: true });
+cpSync(join(here, "game"), join(out, "game"), { recursive: true });
+mkdirSync(join(out, "screenshots"), { recursive: true });
+if (existsSync(join(here, "screenshots"))) {
+  cpSync(join(here, "screenshots"), join(out, "screenshots"), { recursive: true });
 }
 
-startGame({
-  title: "Lantern Pairs",
-  instructions: "Flip two cards at a time and match all 8 lantern pairs before the 90-second timer runs out. Fewer moves and more time left means a higher score.",
-  start(container: HTMLElement, ctx: { seed: number; onFinish: (score: number) => void }) {
-    const rand = rng(ctx.seed);
-    const deck = [...FACES, ...FACES];
-    for (let i = deck.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    let moves = 0, matched = 0, left = TIME_LIMIT, done = false;
-    let first: HTMLButtonElement | null = null, lock = false;
-    container.innerHTML = "";
-    const style = document.createElement("style");
-    style.textContent = ".lp{font-family:system-ui,sans-serif;text-align:center;padding:16px}.lp-grid{display:grid;grid-template-columns:repeat(4,72px);gap:10px;justify-content:center;margin:16px auto}.lp-card{height:88px;font-size:34px;border-radius:12px;border:2px solid #b45309;background:#7f1d1d;color:#fff;cursor:pointer}.lp-card.open{background:#fff7ed}.lp-card.matched{background:#fef3c7;opacity:.75;cursor:default}";
-    container.appendChild(style);
-    const wrap = document.createElement("div"); wrap.className = "lp";
-    const hud = document.createElement("div");
-    const grid = document.createElement("div"); grid.className = "lp-grid";
-    const msg = document.createElement("p");
-    wrap.append(hud, grid, msg); container.appendChild(wrap);
-    const render = () => { hud.textContent = `⏱ ${left}s · Moves ${moves} · Pairs ${matched}/8`; };
-    const finish = (won: boolean) => {
-      if (done) return; done = true; clearInterval(timer);
-      const score = matched * 100 + (won ? left * 5 : 0) - moves * 2;
-      msg.textContent = won ? `🎉 You lit every lantern! Score ${score}` : `⏰ Time up — ${matched}/8 pairs. Score ${score}`;
-      ctx.onFinish(Math.max(0, score));
-    };
-    const timer = setInterval(() => { left--; render(); if (left <= 0) finish(false); }, 1000);
-    deck.forEach((face) => {
-      const card = document.createElement("button");
-      card.className = "lp-card"; card.textContent = "🏮";
-      card.setAttribute("aria-label", "face-down card");
-      card.onclick = () => {
-        if (lock || done || card.classList.contains("open") || card.classList.contains("matched")) return;
-        card.classList.add("open"); card.textContent = face;
-        card.setAttribute("aria-label", face);
-        if (!first) { first = card; return; }
-        moves++; render();
-        const a = first; first = null;
-        if (a.textContent === card.textContent) {
-          a.classList.add("matched"); card.classList.add("matched");
-          matched++; render();
-          if (matched === FACES.length) finish(true);
-        } else {
-          lock = true;
-          setTimeout(() => {
-            [a, card].forEach((c) => { c.classList.remove("open"); c.textContent = "🏮"; });
-            lock = false;
-          }, 650);
-        }
-      };
-      grid.appendChild(card);
-    });
-    render();
-  },
-});
+// Caps mirror the scorer's gate: at most 4 screenshots of 256 KiB each,
+// a bounded game tree, and a dossier text budget.
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+
+try {
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, "dossier.json"), dossier);
+  console.log("dossier.json written (" + dossier.length + " bytes) to " + out);
+} catch (err) {
+  if (err instanceof DossierError) {
+    console.error("Entry refused by the dossier builder: " + err.message);
+    console.error("Fix the named file, then run this program again before submitting.");
+    process.exitCode = 1;
+  } else {
+    throw err;
+  }
+}
