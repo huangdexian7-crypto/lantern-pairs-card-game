@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lantern Pairs — a cozy card-matching game</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1000px 600px at 50% -10%,#2b3a67,#10182e 60%);color:#fff;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:20px}
+h1{margin:6px 0 2px;font-size:34px;letter-spacing:.5px}.sub{opacity:.85;margin:0 0 14px;text-align:center}
+.bar{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:14px}
+.pill{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 14px;font-weight:600}
+button{background:#ffb347;border:0;border-radius:999px;padding:9px 18px;font-weight:700;cursor:pointer;color:#231600}button:hover{filter:brightness(1.07)}
+#board{display:grid;grid-template-columns:repeat(4,minmax(64px,96px));gap:12px}
+.card{aspect-ratio:3/4;border-radius:14px;border:2px solid rgba(255,255,255,.35);background:linear-gradient(160deg,#31457c,#1c294d);font-size:42px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .18s,background .18s;user-select:none}
+.card:hover{transform:translateY(-3px)}.card.open{background:#fff7e6;color:#222;transform:rotateY(0)}.card.done{background:#ffe1a8;border-color:#ffb347;cursor:default}
+.card:focus-visible{outline:3px solid #ffd27d;outline-offset:2px}
+#msg{min-height:28px;margin-top:16px;font-size:18px;font-weight:650;text-align:center}
+.hint{opacity:.7;font-size:13px;margin-top:6px;text-align:center}
+@media(max-width:480px){#board{grid-template-columns:repeat(4,20vw)}.card{font-size:32px}h1{font-size:27px}}
+</style></head><body>
+<h1>🏮 Lantern Pairs</h1>
+<p class="sub">Flip two cards. Match all 8 pairs before the lanterns fade.<br>Chain matches for combo points — fewer moves, higher score.</p>
+<div class="bar"><span class="pill">⏱ <span id="time">90</span>s</span><span class="pill">Moves <span id="moves">0</span></span><span class="pill">Pairs <span id="pairs">0</span>/8</span><span class="pill">Score <span id="score">0</span></span><span class="pill">Best <span id="best">0</span></span><button id="restart">↻ New game</button></div>
+<div id="board" role="grid" aria-label="Card board"></div>
+<div id="msg">Pick a card to begin.</div>
+<p class="hint">Keyboard: Tab to a card, Enter/Space to flip. Works fully offline, no downloads.</p>
+<script>
+const ICONS=["🏮","🌙","⭐","🍵","🎋","🦊","🌸","🔔"];
+let deck,open=[],done=0,moves=0,score=0,combo=0,timeLeft=90,timer=null,lock=false,started=false;
+const $=id=>document.getElementById(id);
+$("best").textContent=localStorage.getItem("lanternPairsBest")||0;
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function render(){const b=$("board");b.innerHTML="";deck.forEach((icon,i)=>{const c=document.createElement("button");c.className="card";c.dataset.i=i;c.textContent="🏮";c.setAttribute("aria-label","Face-down card "+(i+1));c.onclick=()=>flip(c);b.appendChild(c)});update()}
+function update(){$("time").textContent=timeLeft;$("moves").textContent=moves;$("pairs").textContent=done;$("score").textContent=score}
+function startTimer(){if(timer)return;timer=setInterval(()=>{timeLeft--;update();if(timeLeft<=0)end(false)},1000)}
+function flip(c){if(lock||c.classList.contains("open")||c.classList.contains("done"))return;if(!started){started=true;startTimer()}
+ const i=+c.dataset.i;c.classList.add("open");c.textContent=deck[i];c.setAttribute("aria-label","Card showing "+deck[i]);open.push(c);
+ if(open.length<2)return;moves++;const[a,b]=open;open=[];
+ if(deck[+a.dataset.i]===deck[+b.dataset.i]){combo++;done++;const pts=100+(combo-1)*50;score+=pts;a.classList.add("done");b.classList.add("done");
+  $("msg").textContent=combo>1?`🔥 Combo x${combo}! +${pts}`:`✨ Match! +${pts}`;update();if(done===8)end(true);}
+ else{combo=0;lock=true;$("msg").textContent="Not a pair — remember those spots.";setTimeout(()=>{[a,b].forEach(x=>{x.classList.remove("open");x.textContent="🏮"});lock=false},750);update()}}
+function end(won){clearInterval(timer);timer=null;lock=true;
+ if(won){score+=timeLeft*10;const best=Math.max(score,+(localStorage.getItem("lanternPairsBest")||0));localStorage.setItem("lanternPairsBest",best);$("best").textContent=best;
+  $("msg").textContent=`🎉 All lanterns lit in ${moves} moves! Final score ${score} (time bonus included).`;}
+ else $("msg").textContent=`🌑 The lanterns faded with ${8-done} pairs left. Score ${score} — try again!`;
+ update()}
+function newGame(){deck=shuffle([...ICONS,...ICONS]);open=[];done=moves=score=combo=0;timeLeft=90;lock=started=false;clearInterval(timer);timer=null;$("msg").textContent="Pick a card to begin.";render()}
+$("restart").onclick=newGame;newGame();
+</script></body></html>
